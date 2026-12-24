@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.3](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.2...backend-v1.12.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **backend:** trust Render proxy hops so rate limiting uses client IPs ([#124](https://github.com/TheSurfingCoder/CourtPulse/issues/124)) ([03aede1](https://github.com/TheSurfingCoder/CourtPulse/commit/03aede1cb69cb41b47ae3e0b218ebb0213eae8ef))
+
 ## [1.12.2](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.1...backend-v1.12.2) (2026-12-24)
 
 
