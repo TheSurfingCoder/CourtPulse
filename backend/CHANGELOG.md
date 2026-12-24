@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.2](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.1...backend-v1.12.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **backend:** set NODE_ENV=production in the Docker image ([#122](https://github.com/TheSurfingCoder/CourtPulse/issues/122)) ([831535d](https://github.com/TheSurfingCoder/CourtPulse/commit/831535dce1096b93d458907c2586b830107e8d69))
+
 ## [1.12.1](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.0...backend-v1.12.1) (2026-05-22)
 
 
