@@ -19,6 +19,13 @@ dotenv.config();
 const app = express(); 
 const PORT = process.env.PORT || 5001;
 
+// Render sits behind Cloudflare and its own proxies, which set X-Forwarded-For.
+// Trust those hops in production so req.ip is the client and express-rate-limit
+// can key search requests per user. Leave this off locally, where there is no proxy.
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 3);
+}
+
 app.use(helmet());
 // CORS configuration with environment-based origins
 const allowedOrigins: string[] = [];
