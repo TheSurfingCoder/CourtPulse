@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.4](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.3...backend-v1.12.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **backend:** stop committing the Sentry auth token ([#126](https://github.com/TheSurfingCoder/CourtPulse/issues/126)) ([863acd7](https://github.com/TheSurfingCoder/CourtPulse/commit/863acd7f0d5c0efe94badabb358845eeb1d417e7))
+
 ## [1.12.3](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.2...backend-v1.12.3) (2026-12-24)
 
 
