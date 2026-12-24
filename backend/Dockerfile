@@ -14,6 +14,9 @@ RUN cd backend && npm run build
 # Remove dev dependencies to reduce image size
 RUN cd backend && npm prune --production
 
+# Set after install/build so npm ci still includes TypeScript and other devDependencies
+ENV NODE_ENV=production
+
 # Create non-root user
 RUN addgroup -g 1001 -S nodejs
 RUN adduser -S nextjs -u 1001
