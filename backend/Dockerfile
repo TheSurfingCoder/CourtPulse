@@ -2,6 +2,10 @@ FROM node:18-alpine
 
 WORKDIR /app
 
+# Render injects service environment variables as Docker build args.
+# Keep this as ARG so the token is available to the build and is not stored in the image.
+ARG SENTRY_AUTH_TOKEN
+
 # Copy entire project first
 COPY . .
 
