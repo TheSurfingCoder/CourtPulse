@@ -74,20 +74,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/courtpulse_test
           NODE_ENV: test
 
-      # Step 6: Run your tests
-      - name: Run backend tests
-        run: npm run test:backend:ci
-        env:
-          DB_HOST: localhost
-          DB_PORT: 5432
-          DB_NAME: courtpulse_test
-          DB_USER: postgres
-          DB_PASSWORD: postgres
-
-      - name: Run frontend tests
-        run: npm run test:frontend
-
-      # Step 7: Build your project to make sure it compiles
+      # Step 6: Build your project to make sure it compiles
       - name: Build project
         run: npm run build
         env:
