@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.6](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.5...backend-v1.12.6) (2026-12-26)
+
+
+### Bug Fixes
+
+* **backend:** remove live test-error routes and unused lint leftovers ([#132](https://github.com/TheSurfingCoder/CourtPulse/issues/132)) ([2fd6b9f](https://github.com/TheSurfingCoder/CourtPulse/commit/2fd6b9f4f01c968cd1f6f37404bfb61dd360f9a5))
+
 ## [1.12.5](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.4...backend-v1.12.5) (2026-12-26)
 
 
