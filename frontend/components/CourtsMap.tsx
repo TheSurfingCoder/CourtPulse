@@ -24,6 +24,14 @@ import {
   type Court,
   type CoverageArea
 } from '@/lib/api';
+import {
+  boundsToBbox,
+  canSearchAtZoom,
+  needsNewSearch as visibleAreaNeedsSearch,
+  padBbox,
+  MIN_SEARCH_ZOOM,
+  type Bbox
+} from '@/lib/map/searchArea';
 
 interface CourtsMapProps {
   className?: string;
@@ -70,13 +78,18 @@ export default function CourtsMap({
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [viewport, setViewport] = useState(externalViewport);
-  const [debouncedViewport, setDebouncedViewport] = useState(externalViewport);
+  const [debouncedView, setDebouncedView] = useState<{ bbox: Bbox | null; zoom: number }>({
+    bbox: null,
+    zoom: externalViewport.zoom
+  });
   const [coverageAreas, setCoverageAreas] = useState<CoverageArea[]>([]);
   const [isNoDataModalOpen, setIsNoDataModalOpen] = useState(false);
   const [hasRequestedLocation, setHasRequestedLocation] = useState(false);
 
   const mapRef = useRef<MapRef | null>(null);
   const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+  // A ref, not the `loading` prop, so a second click in the same render can't start a duplicate request
+  const searchInFlight = useRef(false);
 
   useEffect(() => {
     onViewportChange(viewport);
@@ -113,13 +126,9 @@ export default function CourtsMap({
     return icons[sportType] || icons['other'];
   };
   
-  // Track searched areas by bbox keys (format: "west,south,east,north")
-  // Set for fast lookup, array for insertion order (for eviction)
-  const courtCache = useRef<Set<string>>(new Set());
-  const cacheKeysOrder = useRef<string[]>([]); // Track insertion order for eviction
-  // Map to track which courts belong to which bbox (for eviction only)
-  const courtsByBbox = useRef<Record<string, Court[]>>({});
-  const MAX_CACHE_SIZE = 10;
+  // Areas searched so far, oldest first. Courts stay on the map while any remaining area returned them.
+  const searchedAreas = useRef<{ bbox: Bbox; courtIds: Set<number> }[]>([]);
+  const MAX_SEARCHED_AREAS = 10;
 
   // Use external needsNewSearch state only - no internal state
 
@@ -133,13 +142,6 @@ export default function CourtsMap({
   }), []); // Empty dependency array - never changes
 
   // Map render complete
-
-  // Helper function to create cache key from bbox only (no zoom, no filters)
-  const createCacheKey = (bbox: [number, number, number, number]) => {
-    // Round bbox coordinates to 1 decimal place for better cache hits (0.1 degrees = ~7 miles)
-    const roundedBbox = bbox.map(coord => Math.round(coord * 10) / 10);
-    return roundedBbox.join(',');
-  };
 
   // Helper function to merge courts arrays, removing duplicates by ID
   const mergeCourts = (existingCourts: Court[], newCourts: Court[]): Court[] => {
@@ -157,110 +159,6 @@ export default function CourtsMap({
     
     return Object.values(courtMap);
   };
-
-  // Helper function to check if one bbox is contained within another
-  const isBboxContained = (innerBbox: [number, number, number, number], outerBbox: [number, number, number, number]) => {
-    const [innerWest, innerSouth, innerEast, innerNorth] = innerBbox;
-    const [outerWest, outerSouth, outerEast, outerNorth] = outerBbox;
-    
-    return innerWest >= outerWest && innerSouth >= outerSouth && 
-           innerEast <= outerEast && innerNorth <= outerNorth;
-  };
-
-  // Helper function to calculate bbox overlap percentage
-  const calculateBboxOverlap = (bbox1: [number, number, number, number], bbox2: [number, number, number, number]) => {
-    const [west1, south1, east1, north1] = bbox1;
-    const [west2, south2, east2, north2] = bbox2;
-    
-    // Calculate intersection
-    const west = Math.max(west1, west2);
-    const south = Math.max(south1, south2);
-    const east = Math.min(east1, east2);
-    const north = Math.min(north1, north2);
-    
-    // If no intersection, return 0
-    if (west >= east || south >= north) return 0;
-    
-    const intersectionArea = (east - west) * (north - south);
-    const unionArea = (east1 - west1) * (north1 - south1) + (east2 - west2) * (north2 - south2) - intersectionArea;
-    
-    return intersectionArea / unionArea;
-  };
-
-
-  // Helper function to check if user has moved to a new area requiring search
-  const shouldTriggerNewSearch = (currentBbox: [number, number, number, number]) => {
-    // If no areas have been searched, don't trigger new search (let initial search run elsewhere)
-    if (courtCache.current.size === 0) return false;
-    
-    // Round current bbox to same precision as cache keys
-    const roundedCurrentBbox: [number, number, number, number] = currentBbox.map(coord => Math.round(coord * 10) / 10) as [number, number, number, number];
-    
-    // Check if current area is contained within any searched area
-    for (const cacheKey of Array.from(courtCache.current)) {
-      const [cacheWest, cacheSouth, cacheEast, cacheNorth] = cacheKey.split(',').map(Number);
-      const cacheBbox: [number, number, number, number] = [cacheWest, cacheSouth, cacheEast, cacheNorth];
-      
-      if (isBboxContained(roundedCurrentBbox, cacheBbox)) {
-        return false; // Area is fully contained in a searched area, no need to search
-      }
-    }
-    
-    // Check if current area has < 50% overlap with ANY searched area
-    // If >= 50% overlap with any searched area, we might not need a new search
-    for (const cacheKey of Array.from(courtCache.current)) {
-      const [cacheWest, cacheSouth, cacheEast, cacheNorth] = cacheKey.split(',').map(Number);
-      const cacheBbox: [number, number, number, number] = [cacheWest, cacheSouth, cacheEast, cacheNorth];
-      const overlap = calculateBboxOverlap(currentBbox, cacheBbox);
-      if (overlap >= 0.5) {
-        return false; // Significant overlap with searched area, no need to search
-      }
-    }
-    
-    // No overlap with any searched area - trigger new search
-    return true;
-  };
-
-  // Calculate bounding box from actual map viewport bounds
-  const calculateBoundingBox = (viewport: { longitude: number; latitude: number; zoom: number }) => {
-    // Convert zoom level to approximate degrees per pixel
-    // At zoom 0: ~360 degrees / 256 pixels = ~1.4 degrees per pixel
-    // Each zoom level doubles the resolution
-    const degreesPerPixel = 360 / (256 * Math.pow(2, viewport.zoom));
-    
-    // Approximate map container dimensions (adjust based on your actual map size)
-    const mapWidth = 800;  // pixels
-    const mapHeight = 600; // pixels
-    
-    // Calculate half-width and half-height in degrees
-    const halfWidthDegrees = (mapWidth / 2) * degreesPerPixel;
-    const halfHeightDegrees = (mapHeight / 2) * degreesPerPixel;
-    
-    // Create bounding box from actual viewport
-    const bbox: [number, number, number, number] = [
-      viewport.longitude - halfWidthDegrees,  // west
-      viewport.latitude - halfHeightDegrees,  // south
-      viewport.longitude + halfWidthDegrees,  // east
-      viewport.latitude + halfHeightDegrees   // north
-    ];
-    
-    // Calculate approximate size in miles for logging
-    const avgLatitude = viewport.latitude;
-    const latFactor = Math.cos(avgLatitude * Math.PI / 180); // Adjust for latitude
-    const milesPerDegreeLongitude = 69.172 * latFactor;
-    const milesPerDegreeLatitude = 69.172;
-    
-    const widthMiles = (bbox[2] - bbox[0]) * milesPerDegreeLongitude;
-    const heightMiles = (bbox[3] - bbox[1]) * milesPerDegreeLatitude;
-    
-    return { 
-      bbox, 
-      widthMiles: Math.round(widthMiles * 100) / 100,
-      heightMiles: Math.round(heightMiles * 100) / 100,
-      degreesPerPixel: Math.round(degreesPerPixel * 1000000) / 1000000
-    };
-  };
-
 
   // Filter accumulated courts based on current filters (regardless of viewport)
   const filteredCourts = useMemo(() => {
@@ -379,9 +277,11 @@ export default function CourtsMap({
     // Viewport debounce started
     
     debounceTimer.current = setTimeout(() => {
-      // Viewport debounced
-      
-      setDebouncedViewport(viewport);
+      const map = mapRef.current;
+      setDebouncedView({
+        bbox: map ? boundsToBbox(map.getBounds()) : null,
+        zoom: viewport.zoom
+      });
     }, 200);
     
     return () => {
@@ -411,12 +311,11 @@ export default function CourtsMap({
     
     console.time('cluster-calc');
     
-    const { bbox, widthMiles, heightMiles, degreesPerPixel } = calculateBoundingBox(debouncedViewport);
-
-    // Bbox calculated
+    // Padded so markers just off-screen are already rendered when the user pans
+    const bbox: Bbox = debouncedView.bbox ? padBbox(debouncedView.bbox, 0.25) : [-180, -85, 180, 85];
     
     try {
-      const result = supercluster.getClusters(bbox, Math.floor(debouncedViewport.zoom));
+      const result = supercluster.getClusters(bbox, Math.floor(debouncedView.zoom));
       
       // Clusters calculated
       
@@ -426,13 +325,13 @@ export default function CourtsMap({
     } catch (error) {
       Sentry.captureException(error, {
         tags: { component: 'CourtsMap', action: 'cluster_calculation' },
-        extra: { viewport: debouncedViewport },
+        extra: { view: debouncedView },
       });
 
       // Fallback: return individual points
       return createFallbackPoints();
     }
-  }, [supercluster, debouncedViewport, mapPoints]);
+  }, [supercluster, debouncedView, mapPoints]);
 
   // Convert coverage areas to GeoJSON FeatureCollection
   const coverageGeoJSON = useMemo(() => {
@@ -499,8 +398,12 @@ export default function CourtsMap({
           const { latitude, longitude } = position.coords;
           console.log('✓ User location granted:', latitude, longitude);
           
-          // Fly to user's location
+          // Fly to user's location, then search wherever the map ends up
+          // (the user may pan or zoom during the animation, which ends it early)
           if (mapRef.current) {
+            mapRef.current.once('moveend', () => {
+              fetchCourtsForArea();
+            });
             mapRef.current.flyTo({
               center: [longitude, latitude],
               zoom: 14,
@@ -515,25 +418,6 @@ export default function CourtsMap({
               extra: { mapLoaded, latitude, longitude },
             });
           }
-          
-          // Update viewport state
-          setViewport({
-            longitude,
-            latitude,
-            zoom: 14
-          });
-          
-          // AUTO-SEARCH using geolocation coordinates directly (bypasses viewport state)
-          // Pass explicit coordinates to avoid race condition with viewport state updates
-          const geolocationViewport = {
-            longitude,
-            latitude,
-            zoom: 14
-          };
-          
-          setTimeout(() => {
-            fetchCourtsForArea(geolocationViewport);
-          }, 2200); // After fly animation completes
         },
         // Error callback
         (error) => {
@@ -579,126 +463,70 @@ export default function CourtsMap({
     }
   }, [hasRequestedLocation, mapLoaded]);
 
-  // Handle filter changes - filters are applied client-side to accumulated courts
-  // No API call needed, just filter the existing courts state
+  const searchedBboxes = () => searchedAreas.current.map(area => area.bbox);
+
+  const refreshNeedsNewSearch = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    onNeedsNewSearchChange(
+      visibleAreaNeedsSearch(boundsToBbox(map.getBounds()), map.getZoom(), searchedBboxes())
+    );
+  };
+
+  // Re-evaluate once the map settles (debounced) so the button doesn't flicker mid-pan
   useEffect(() => {
-    // Skip initial render to prevent double calls with initial useEffect
-    const isInitialRender = courtCache.current.size === 0;
-    if (isInitialRender) {
-      return;
-    }
-    
-    // Filters are applied via filteredCourts useMemo, no action needed here
-  }, [filters.sport, filters.surface_type, filters.school, filters.is_public, filters.has_lights, courts.length, filteredCourts.length]);
+    if (!debouncedView.bbox) return;
+    onNeedsNewSearchChange(
+      visibleAreaNeedsSearch(debouncedView.bbox, debouncedView.zoom, searchedBboxes())
+    );
+  }, [debouncedView]);
 
-  // Detect when user has moved to a new area requiring search (using debounced viewport to avoid excessive calculations)
-  useEffect(() => {
-    if (courtCache.current.size === 0) return; // Skip if no areas searched yet
-    
-    const { bbox } = calculateBoundingBox(debouncedViewport);
-    const shouldSearch = shouldTriggerNewSearch(bbox);
-    
-    // Update needsNewSearch state
-    onNeedsNewSearchChange(shouldSearch);
-  }, [debouncedViewport.longitude, debouncedViewport.latitude, debouncedViewport.zoom]);
+  const recordSearchedArea = (bbox: Bbox, courtsData: Court[]) => {
+    const areas = searchedAreas.current;
+    areas.push({ bbox, courtIds: new Set(courtsData.map(court => court.id)) });
+    const evicted = areas.length > MAX_SEARCHED_AREAS ? areas.shift() : undefined;
+    const remaining = [...areas];
 
+    setCourts(prevCourts => {
+      const merged = mergeCourts(prevCourts, courtsData);
+      if (!evicted) return merged;
+      // Keep evicted courts that a newer search also returned, so they don't vanish from view
+      return merged.filter(court =>
+        !evicted.courtIds.has(court.id) || remaining.some(area => area.courtIds.has(court.id))
+      );
+    });
+  };
 
-  const fetchCourtsForArea = async (explicitViewport?: { longitude: number; latitude: number; zoom: number }) => {
-    // Prevent multiple simultaneous requests
-    if (externalLoading) {
-      return;
-    }
-    
+  // Searches exactly what is on screen. Reads the map and refs rather than React state,
+  // because it also runs from map event callbacks created in earlier renders.
+  const fetchCourtsForArea = async ({ showEmptyResult = true }: { showEmptyResult?: boolean } = {}) => {
+    const map = mapRef.current;
+    if (!map || searchInFlight.current) return;
+
+    const zoom = map.getZoom();
+    if (!canSearchAtZoom(zoom)) return;
+
+    const bbox = boundsToBbox(map.getBounds());
+    searchInFlight.current = true;
+    onLoadingChange(true);
+
     try {
-      onLoadingChange(true);
-      
-      // Use explicit viewport if provided (e.g., from geolocation), otherwise use current viewport state
-      const viewportToUse = explicitViewport || viewport;
-      
-      // Calculate bounding box from viewport
-      const { bbox } = calculateBoundingBox(viewportToUse);
-      const cacheKey = createCacheKey(bbox);
-      
-      // Check if this area has already been searched
-      if (courtCache.current.has(cacheKey)) {
-        console.log('Area already searched, using cache');
-        onNeedsNewSearchChange(false);
-        onLoadingChange(false);
-        return;
-      }
-      
-      // Check if zoom level allows searching
-      if (viewportToUse.zoom <= 11) {
-        console.log('Zoom too low for search:', viewportToUse.zoom);
-        onLoadingChange(false);
-        return;
-      }
-      
-      // Manage cache size - evict oldest if at max
-      if (courtCache.current.size >= MAX_CACHE_SIZE) {
-        const oldestKey = cacheKeysOrder.current[0];
-        if (oldestKey) {
-          courtCache.current.delete(oldestKey);
-          cacheKeysOrder.current.shift();
-          
-          const courtsToRemove = courtsByBbox.current[oldestKey] || [];
-          const courtIdsToRemove = new Set(courtsToRemove.map((c: Court) => c.id));
-          setCourts(prevCourts => prevCourts.filter(court => !courtIdsToRemove.has(court.id)));
-          delete courtsByBbox.current[oldestKey];
-          console.log('Cache evicted:', oldestKey, 'removed', courtsToRemove.length, 'courts');
-        }
-      }
-      
-      console.log('Fetching courts for bbox:', bbox, 'zoom:', viewportToUse.zoom);
-      
-      // Use API layer instead of direct fetch
-      const courtsData = await searchCourts({
-        bbox: bbox,
-        zoom: viewportToUse.zoom
-      });
-      
-      // Add bbox to cache
-      courtCache.current.add(cacheKey);
-      cacheKeysOrder.current.push(cacheKey);
-      
-      // Track which courts belong to this bbox (for eviction)
-      courtsByBbox.current[cacheKey] = courtsData;
-      
-      // Add all courts to accumulated state
-      setCourts(prevCourts => mergeCourts(prevCourts, courtsData));
-      
-      console.log('Fetched', courtsData.length, 'courts');
-      
-      // Show "no data" modal if no courts found (and this is the first search after getting user location)
-      if (courtsData.length === 0 && courtCache.current.size === 1) {
+      const courtsData = await searchCourts({ bbox, zoom });
+      recordSearchedArea(bbox, courtsData);
+
+      if (courtsData.length === 0 && showEmptyResult) {
         setIsNoDataModalOpen(true);
       }
-      
-      onNeedsNewSearchChange(false);
-      
     } catch (err) {
       // CATCH at UI boundary - capture to Sentry with context
       Sentry.captureException(err, {
         tags: { component: 'CourtsMap', action: 'fetchCourtsForArea' },
-        extra: {
-          viewport: { lat: viewport.latitude, lng: viewport.longitude, zoom: viewport.zoom },
-          filters: {
-            sport: filters.sport,
-            surface_type: filters.surface_type,
-            is_public: filters.is_public,
-            has_lights: filters.has_lights,
-            school: filters.school,
-          },
-        }
+        extra: { bbox, zoom }
       });
-      
-      // Handle specific error types
+
       if (err instanceof RateLimitError) {
         onRateLimitExceeded(err.retryAfter);
-        return;
-      }
-      
-      if (err instanceof NetworkError) {
+      } else if (err instanceof NetworkError) {
         toast.error('Unable to load courts', {
           description: 'The server may be temporarily unavailable. Please try again.'
         });
@@ -708,13 +536,31 @@ export default function CourtsMap({
         });
       } else {
         console.error('Unexpected error fetching courts:', err);
+        toast.error('Failed to load courts', {
+          description: 'Something went wrong. Please try again.'
+        });
       }
-      
-      onNeedsNewSearchChange(false);
     } finally {
+      searchInFlight.current = false;
       onLoadingChange(false);
+      // A failed search leaves the area unsearched, so the button stays highlighted for a retry
+      refreshNeedsNewSearch();
     }
   };
+
+  const ZOOM_OUT_STEP = 2;
+  const canZoomOutAndSearch = viewport.zoom > MIN_SEARCH_ZOOM + 1;
+
+  const handleZoomOutAndSearch = () => {
+    setIsNoDataModalOpen(false);
+    const map = mapRef.current;
+    if (!map) return;
+    map.once('moveend', () => {
+      fetchCourtsForArea();
+    });
+    map.easeTo({ zoom: Math.max(map.getZoom() - ZOOM_OUT_STEP, MIN_SEARCH_ZOOM + 0.5), duration: 800 });
+  };
+
 
   // Handle cluster clicks to show popup with cluster details
   const handleClusterClick = (cluster: any) => {
@@ -899,23 +745,8 @@ export default function CourtsMap({
         )
       );
 
-      // Clear current viewport's cache and re-fetch for consistency
-      const { bbox } = calculateBoundingBox(viewport);
-      const cacheKey = createCacheKey(bbox);
-      
-      if (courtCache.current.has(cacheKey)) {
-        courtCache.current.delete(cacheKey);
-        const orderIndex = cacheKeysOrder.current.indexOf(cacheKey);
-        if (orderIndex > -1) {
-          cacheKeysOrder.current.splice(orderIndex, 1);
-        }
-        delete courtsByBbox.current[cacheKey];
-      }
-      
-      // Re-fetch fresh data in background for cache consistency
-      setTimeout(() => {
-        fetchCourtsForArea();
-      }, 100);
+      // Re-fetch the visible area in the background for consistency
+      fetchCourtsForArea({ showEmptyResult: false });
       
     } catch (err) {
       // CATCH at UI boundary - capture to Sentry with context
@@ -968,25 +799,23 @@ export default function CourtsMap({
 
   // Map rendering complete
 
+  const canSearchHere = canSearchAtZoom(viewport.zoom);
+  const searchIcon = (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+    </svg>
+  );
+
   return (
     <div className={`relative w-full h-full ${className}`}>
-      {/* Loading Overlay - Only show when loading, don't unmount map */}
-      {externalLoading && (
-        <div className="absolute inset-0 bg-white/80 backdrop-blur-sm z-20 flex items-center justify-center">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-            <p className="text-gray-600 font-medium">Searching courts...</p>
-                </div>
-        </div>
-      )}
-
-      {/* Refresh Button Overlay - Centered */}
+      {/* Search Area Button - Centered. Loading state lives here so the map stays visible and pannable. */}
       <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-10">
         <button
           onClick={() => fetchCourtsForArea()}
-          disabled={viewport.zoom <= 11}
-          className={`px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2 shadow-lg ${
-            viewport.zoom <= 11
+          disabled={!canSearchHere || externalLoading}
+          aria-busy={externalLoading}
+          className={`px-4 py-2 rounded-lg font-medium transition-colors duration-200 flex items-center gap-2 shadow-lg ${
+            !canSearchHere
               ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
               : externalLoading
               ? 'bg-blue-100 text-blue-600 cursor-wait'
@@ -994,27 +823,33 @@ export default function CourtsMap({
               ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-md hover:shadow-lg animate-pulse'
               : 'bg-gray-400 hover:bg-gray-500 text-white shadow-md hover:shadow-lg'
           }`}
-          title={externalNeedsNewSearch ? "New area detected - click to search this location" : "Filters auto-update, but you can manually refresh if needed"}
+          title={
+            !canSearchHere
+              ? 'Zoom in to search for courts'
+              : externalNeedsNewSearch
+              ? 'New area detected - click to search this location'
+              : 'Search the visible map area again'
+          }
         >
           {externalLoading ? (
-            <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-          ) : externalNeedsNewSearch ? (
             <>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              Search Area
+              <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+              Searching...
+            </>
+          ) : !canSearchHere ? (
+            <>
+              {searchIcon}
+              Zoom in to search
             </>
           ) : (
             <>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
+              {searchIcon}
               Search Area
             </>
           )}
         </button>
       </div>
+
 
       <Map
         ref={mapRef}
@@ -1189,10 +1024,11 @@ export default function CourtsMap({
         availableSurfaces={availableSurfaces}
       />
 
-      {/* No Data Modal */}
+      {/* No Data Modal - shown whenever a search-area query returns zero courts */}
       <NoDataModal
         isOpen={isNoDataModalOpen}
         onClose={() => setIsNoDataModalOpen(false)}
+        onZoomOut={canZoomOutAndSearch ? handleZoomOutAndSearch : undefined}
       />
 
       {/* Auth Required Modal */}
