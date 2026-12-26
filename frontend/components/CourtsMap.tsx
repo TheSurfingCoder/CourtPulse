@@ -497,9 +497,11 @@ export default function CourtsMap({
     });
   };
 
-  // Searches exactly what is on screen. Reads the map and refs rather than React state,
-  // because it also runs from map event callbacks created in earlier renders.
-  const fetchCourtsForArea = async ({ showEmptyResult = true }: { showEmptyResult?: boolean } = {}) => {
+  // Searches exactly what is on screen. Only the Search Area button and the one initial
+  // geolocation search call this; zooming and panning never search on their own.
+  // Reads the map and refs rather than React state, because the initial search runs
+  // from a map event callback created in an earlier render.
+  const fetchCourtsForArea = async () => {
     const map = mapRef.current;
     if (!map || searchInFlight.current) return;
 
@@ -514,7 +516,7 @@ export default function CourtsMap({
       const courtsData = await searchCourts({ bbox, zoom });
       recordSearchedArea(bbox, courtsData);
 
-      if (courtsData.length === 0 && showEmptyResult) {
+      if (courtsData.length === 0) {
         setIsNoDataModalOpen(true);
       }
     } catch (err) {
@@ -549,15 +551,13 @@ export default function CourtsMap({
   };
 
   const ZOOM_OUT_STEP = 2;
-  const canZoomOutAndSearch = viewport.zoom > MIN_SEARCH_ZOOM + 1;
+  const canZoomOut = viewport.zoom > MIN_SEARCH_ZOOM + 1;
 
-  const handleZoomOutAndSearch = () => {
+  // Zoom only: searching stays manual via the Search Area button, which highlights once the wider view is unsearched
+  const handleZoomOut = () => {
     setIsNoDataModalOpen(false);
     const map = mapRef.current;
     if (!map) return;
-    map.once('moveend', () => {
-      fetchCourtsForArea();
-    });
     map.easeTo({ zoom: Math.max(map.getZoom() - ZOOM_OUT_STEP, MIN_SEARCH_ZOOM + 0.5), duration: 800 });
   };
 
@@ -744,9 +744,6 @@ export default function CourtsMap({
           court.id === serverUpdatedCourt.id ? serverUpdatedCourt : court
         )
       );
-
-      // Re-fetch the visible area in the background for consistency
-      fetchCourtsForArea({ showEmptyResult: false });
       
     } catch (err) {
       // CATCH at UI boundary - capture to Sentry with context
@@ -1028,7 +1025,7 @@ export default function CourtsMap({
       <NoDataModal
         isOpen={isNoDataModalOpen}
         onClose={() => setIsNoDataModalOpen(false)}
-        onZoomOut={canZoomOutAndSearch ? handleZoomOutAndSearch : undefined}
+        onZoomOut={canZoomOut ? handleZoomOut : undefined}
       />
 
       {/* Auth Required Modal */}

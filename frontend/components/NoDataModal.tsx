@@ -6,7 +6,7 @@ import { X } from 'lucide-react';
 interface NoDataModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Widens the search. Omit when the map can't zoom out any further and still search. */
+  /** Zooms the map out without searching. Omit when zooming out would drop below the searchable zoom. */
   onZoomOut?: () => void;
 }
 
@@ -45,8 +45,8 @@ export default function NoDataModal({ isOpen, onClose, onZoomOut }: NoDataModalP
           </h2>
           <p className="text-gray-600 mb-6">
             {onZoomOut
-              ? 'Try zooming out to search a wider area, or move the map and search somewhere else.'
-              : 'Try moving the map and searching somewhere else.'}
+              ? 'Try zooming out or moving the map, then tap Search Area to look again.'
+              : 'Try moving the map, then tap Search Area to look again.'}
           </p>
           <div className="flex justify-center gap-3">
             {onZoomOut && (
@@ -54,7 +54,7 @@ export default function NoDataModal({ isOpen, onClose, onZoomOut }: NoDataModalP
                 onClick={onZoomOut}
                 className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors"
               >
-                Zoom out &amp; search
+                Zoom out
               </button>
             )}
             <button
