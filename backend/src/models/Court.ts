@@ -95,15 +95,14 @@ export class CourtModel {
 
     static async create(courtData: CourtInput): Promise<Court> {
         const { name, type, lat, lng, surface, is_public, has_lights, court_name } = courtData;
-        // Store the user-entered name in both facility_name (used by reads via
-        // COALESCE(facility_name, 'Unknown') as cluster_group_name) and fallback_name
-        // (legacy fallback for the per-court name). Without setting facility_name,
-        // a refetch immediately after create would return cluster_group_name='Unknown'.
-        // The optional court_name goes into individual_court_name; reads COALESCE it
-        // over fallback_name so when present it takes precedence as the per-court label.
+        // facility_name is the map label (cluster_group_name). fallback_name is the
+        // per-court label that reads and edits already use. individual_court_name is
+        // reserved for generated cluster labels like "Court 1" and is constrained to
+        // that pattern, so a free-text court name cannot be stored there.
+        const fallbackName = court_name && court_name.trim() !== '' ? court_name.trim() : name;
         const result = await pool.query(`
-            INSERT INTO courts (facility_name, fallback_name, individual_court_name, sport, centroid, surface_type, is_public, has_lights, region)
-            VALUES ($1::text, $1::varchar, $8::varchar, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6, $7, 'sf_bay')
+            INSERT INTO courts (facility_name, fallback_name, sport, centroid, surface_type, is_public, has_lights, region)
+            VALUES ($1::text, $8::varchar, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6, $7, 'sf_bay')
             RETURNING
                 id,
                 COALESCE(individual_court_name, fallback_name, 'Unknown Court') as name,
@@ -119,7 +118,7 @@ export class CourtModel {
                 region,
                 created_at, 
                 updated_at
-        `, [name, type, lng, lat, surface, is_public, has_lights ?? null, court_name ?? null]);
+        `, [name, type, lng, lat, surface, is_public, has_lights ?? null, fallbackName]);
         return result.rows[0];
     }
 
