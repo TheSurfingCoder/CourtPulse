@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.5](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.4...backend-v1.12.5) (2026-12-26)
+
+
+### Bug Fixes
+
+* **backend:** allow CORS only from https://courtpulse.app ([#128](https://github.com/TheSurfingCoder/CourtPulse/issues/128)) ([a226236](https://github.com/TheSurfingCoder/CourtPulse/commit/a226236ed981ca60a8a1d9ddb0e7a23c39f8ca4e))
+
 ## [1.12.4](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.3...backend-v1.12.4) (2026-12-24)
 
 
