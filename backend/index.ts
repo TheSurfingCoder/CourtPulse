@@ -8,7 +8,6 @@ import dotenv from 'dotenv';
 import swaggerUi from 'swagger-ui-express';
 
 import courtRoutes from './src/routes/courts.js';
-import testErrorRoutes from './src/routes/test-error.js';
 import authRoutes from './src/routes/auth.js';
 import { specs } from './src/config/swagger.js';
 import { errorHandler, notFound } from './src/middleware/errorHandler.js';
@@ -60,7 +59,6 @@ app.get('/health', (req: express.Request, res: express.Response) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/courts', courtRoutes);
-app.use('/api/test-error', testErrorRoutes);
 
 // Error handling middleware (must be last)
 app.use(notFound);
