@@ -1,9 +1,19 @@
 import { Resend } from 'resend';
+import { TransientException } from '../exceptions';
 
 const resendApiKey = process.env.RESEND_API_KEY;
 const fromEmail = process.env.FROM_EMAIL || 'CourtPulse <onboarding@resend.dev>';
 
 const resend = resendApiKey ? new Resend(resendApiKey) : null;
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 /**
  * Send magic link email. Uses Resend when RESEND_API_KEY is set.
@@ -42,21 +52,29 @@ export async function sendDeletionRequestEmail(params: {
   const { courtId, courtName, requesterEmail, reason } = params;
 
   if (!resend) {
-    throw new Error('Email service not configured — cannot send deletion request');
+    throw new TransientException('Email service is not configured');
   }
 
-  await resend.emails.send({
+  const safeCourtName = escapeHtml(courtName);
+  const safeRequesterEmail = escapeHtml(requesterEmail);
+  const safeReason = reason ? escapeHtml(reason) : 'No reason provided';
+
+  const { error } = await resend.emails.send({
     from: fromEmail,
     to: [ADMIN_EMAIL],
     subject: `Court deletion request: ${courtName}`,
     html: `
-      <p><strong>${requesterEmail}</strong> has requested that the following court be deleted:</p>
+      <p><strong>${safeRequesterEmail}</strong> has requested that the following court be deleted:</p>
       <ul>
-        <li><strong>Court:</strong> ${courtName} (ID: ${courtId})</li>
-        <li><strong>Reason:</strong> ${reason || 'No reason provided'}</li>
-        <li><strong>Requested by:</strong> ${requesterEmail}</li>
+        <li><strong>Court:</strong> ${safeCourtName} (ID: ${courtId})</li>
+        <li><strong>Reason:</strong> ${safeReason}</li>
+        <li><strong>Requested by:</strong> ${safeRequesterEmail}</li>
       </ul>
       <p>Log in to CourtPulse as admin to delete this court.</p>
     `,
   });
+
+  if (error) {
+    throw new TransientException(`Failed to send deletion request email: ${error.message}`);
+  }
 }

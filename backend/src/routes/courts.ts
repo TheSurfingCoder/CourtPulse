@@ -15,7 +15,8 @@ import {
   MissingFieldsException,
   ZoomLevelException,
   CourtNotFoundException,
-  ValidationException
+  ValidationException,
+  InvalidCoordinatesException
 } from '../exceptions';
 
 const router = express.Router();
@@ -195,11 +196,15 @@ router.post(
     const missingFields: string[] = [];
     if (!name) missingFields.push('name');
     if (!type) missingFields.push('type');
-    if (!location?.lat) missingFields.push('location.lat');
-    if (!location?.lng) missingFields.push('location.lng');
+    if (typeof location?.lat !== 'number' || !Number.isFinite(location.lat)) missingFields.push('location.lat');
+    if (typeof location?.lng !== 'number' || !Number.isFinite(location.lng)) missingFields.push('location.lng');
 
     if (missingFields.length > 0) {
       throw new MissingFieldsException(missingFields);
+    }
+
+    if (location.lat < -90 || location.lat > 90 || location.lng < -180 || location.lng > 180) {
+      throw new InvalidCoordinatesException(location.lat, location.lng);
     }
 
     await setAuditContext({
@@ -335,7 +340,14 @@ router.post(
     const court = await CourtModel.findById(id);
     if (!court) throw new CourtNotFoundException(id);
 
-    const { reason } = req.body;
+    const rawReason = req.body?.reason;
+    if (rawReason != null && typeof rawReason !== 'string') {
+      throw new ValidationException('Reason must be a string');
+    }
+    const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
+    if (reason.length > 500) {
+      throw new ValidationException('Reason must be 500 characters or fewer');
+    }
     const requester = req.user!;
 
     await sendDeletionRequestEmail({

@@ -949,6 +949,10 @@ export default function CourtsMap({
 
   // Handle admin delete
   const handleDeleteCourt = async (court: Court) => {
+    const label = court.cluster_group_name || court.name || `Court #${court.id}`;
+    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) {
+      return;
+    }
     try {
       await deleteCourt(court.id);
       setCourts(prev => prev.filter(c => c.id !== court.id));
@@ -977,6 +981,10 @@ export default function CourtsMap({
 
   // Handle contributor deletion request
   const handleRequestDeletion = async (court: Court) => {
+    const label = court.cluster_group_name || court.name || `Court #${court.id}`;
+    if (!window.confirm(`Request deletion of ${label}? An admin will review this.`)) {
+      return;
+    }
     try {
       await requestCourtDeletion(court.id);
       setSelectedCluster(null);
