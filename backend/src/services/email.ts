@@ -14,7 +14,7 @@ export async function sendMagicLinkEmail(to: string, verifyUrl: string): Promise
     return { ok: false, error: 'RESEND_API_KEY not configured' };
   }
 
-  const { data, error } = await resend.emails.send({
+  const { error } = await resend.emails.send({
     from: fromEmail,
     to: [to],
     subject: 'Sign in to CourtPulse',

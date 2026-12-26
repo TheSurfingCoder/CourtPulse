@@ -125,10 +125,6 @@ export class CourtModel {
             (key) => (sanitizedClusterFields as any)[key] !== undefined
         );
 
-        // Track facility_name parameter index directly when building fields array
-        // This avoids fragile regex parsing later
-        let facilityNameParamIndex: number | null = null;
-
         // Only update facility_name (AKA cluster_group_name) at the court level
         // if it's NOT also being updated through clusterFields input.
         //
@@ -153,7 +149,6 @@ export class CourtModel {
         // In summary: Only apply per-court cluster_group_name if NOT also present in clusterFields (i.e. no bulk override).
         if (courtData.cluster_group_name !== undefined && sanitizedClusterFields.cluster_group_name === undefined) {
             const trimmedClusterName = courtData.cluster_group_name && courtData.cluster_group_name.trim() !== '' ? courtData.cluster_group_name.trim() : null;
-            facilityNameParamIndex = paramCount;
             fields.push(`facility_name = $${paramCount++}`);
             values.push(trimmedClusterName);
         }
@@ -224,14 +219,6 @@ export class CourtModel {
                 }
 
                 const existingCourt = existingCourtResult.rows[0];
-
-                // Track if we're updating facility_name in the per-court update and capture the new value
-                // Use the directly tracked parameter index instead of fragile regex parsing
-                let updatedFacilityName: string | null = null;
-                if (facilityNameParamIndex !== null) {
-                    // values array is 0-indexed, but params are 1-indexed, so subtract 1
-                    updatedFacilityName = values[facilityNameParamIndex - 1] as string | null;
-                }
 
                 if (fields.length > 0) {
                     fields.push(`updated_at = NOW()`);
