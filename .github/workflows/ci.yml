@@ -10,8 +10,7 @@ on:
       - 'package-lock.json'
       - 'tsconfig.json'
       - '.github/workflows/ci.yml'
-    paths-ignore:
-      - '**/package.json'
+      - '!**/package.json'
   pull_request:
     branches: [ main ]
     paths:
@@ -20,8 +19,7 @@ on:
       - 'package-lock.json'
       - 'tsconfig.json'
       - '.github/workflows/ci.yml'
-    paths-ignore:
-      - '**/package.json'
+      - '!**/package.json'
 
 jobs:
   test-and-build:
