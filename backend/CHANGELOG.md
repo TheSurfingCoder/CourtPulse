@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.12.6](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.5...backend-v1.12.6) (2026-12-26)
+
+
+### Bug Fixes
+
+* **backend:** remove live test-error routes and unused lint leftovers ([#132](https://github.com/TheSurfingCoder/CourtPulse/issues/132)) ([2fd6b9f](https://github.com/TheSurfingCoder/CourtPulse/commit/2fd6b9f4f01c968cd1f6f37404bfb61dd360f9a5))
+
+## [1.12.5](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.4...backend-v1.12.5) (2026-12-26)
+
+
+### Bug Fixes
+
+* **backend:** allow CORS only from https://courtpulse.app ([#128](https://github.com/TheSurfingCoder/CourtPulse/issues/128)) ([a226236](https://github.com/TheSurfingCoder/CourtPulse/commit/a226236ed981ca60a8a1d9ddb0e7a23c39f8ca4e))
+
+## [1.12.4](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.3...backend-v1.12.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **backend:** stop committing the Sentry auth token ([#126](https://github.com/TheSurfingCoder/CourtPulse/issues/126)) ([863acd7](https://github.com/TheSurfingCoder/CourtPulse/commit/863acd7f0d5c0efe94badabb358845eeb1d417e7))
+
+## [1.12.3](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.2...backend-v1.12.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **backend:** trust Render proxy hops so rate limiting uses client IPs ([#124](https://github.com/TheSurfingCoder/CourtPulse/issues/124)) ([03aede1](https://github.com/TheSurfingCoder/CourtPulse/commit/03aede1cb69cb41b47ae3e0b218ebb0213eae8ef))
+
+## [1.12.2](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.1...backend-v1.12.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **backend:** set NODE_ENV=production in the Docker image ([#122](https://github.com/TheSurfingCoder/CourtPulse/issues/122)) ([831535d](https://github.com/TheSurfingCoder/CourtPulse/commit/831535dce1096b93d458907c2586b830107e8d69))
+
+## [1.12.1](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.12.0...backend-v1.12.1) (2026-05-22)
+
+
+### Bug Fixes
+
+* **auth:** capture magic-link email send failures to Sentry ([#119](https://github.com/TheSurfingCoder/CourtPulse/issues/119)) ([f9dd5bd](https://github.com/TheSurfingCoder/CourtPulse/commit/f9dd5bdb091c66d1720615125ba879478f1b9469))
+
 ## [1.12.0](https://github.com/TheSurfingCoder/CourtPulse/compare/backend-v1.11.0...backend-v1.12.0) (2026-05-22)
 
 

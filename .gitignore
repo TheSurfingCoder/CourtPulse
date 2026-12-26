@@ -64,7 +64,6 @@ jspm_packages/
 Thumbs.db
 
 # Docker
-.dockerignore
 
 # database environments
 development.ts 
@@ -74,6 +73,8 @@ data_enrichment/venv/
 
 # sentry example route
 .env.sentry-build-plugin
+.sentryclirc
+backend/.sentryclirc
 
 # Python cache files
 __pycache__/

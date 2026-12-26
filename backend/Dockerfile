@@ -2,6 +2,10 @@ FROM node:18-alpine
 
 WORKDIR /app
 
+# Render injects service environment variables as Docker build args.
+# Keep this as ARG so the token is available to the build and is not stored in the image.
+ARG SENTRY_AUTH_TOKEN
+
 # Copy entire project first
 COPY . .
 
@@ -13,6 +17,9 @@ RUN cd backend && npm run build
 
 # Remove dev dependencies to reduce image size
 RUN cd backend && npm prune --production
+
+# Set after install/build so npm ci still includes TypeScript and other devDependencies
+ENV NODE_ENV=production
 
 # Create non-root user
 RUN addgroup -g 1001 -S nodejs

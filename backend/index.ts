@@ -8,7 +8,6 @@ import dotenv from 'dotenv';
 import swaggerUi from 'swagger-ui-express';
 
 import courtRoutes from './src/routes/courts.js';
-import testErrorRoutes from './src/routes/test-error.js';
 import authRoutes from './src/routes/auth.js';
 import { specs } from './src/config/swagger.js';
 import { errorHandler, notFound } from './src/middleware/errorHandler.js';
@@ -19,27 +18,24 @@ dotenv.config();
 const app = express(); 
 const PORT = process.env.PORT || 5001;
 
-app.use(helmet());
-// CORS configuration with environment-based origins
-const allowedOrigins: string[] = [];
-
-// Add origins from CORS_ORIGIN environment variable (comma-separated)
-if (process.env.CORS_ORIGIN) {
-  const corsOrigins = process.env.CORS_ORIGIN.split(',').map(origin => origin.trim());
-  allowedOrigins.push(...corsOrigins);
+// Render sits behind Cloudflare and its own proxies, which set X-Forwarded-For.
+// Trust those hops in production so req.ip is the client and express-rate-limit
+// can key search requests per user. Leave this off locally, where there is no proxy.
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 3);
 }
 
-// Add production origins (always included)
-const productionOrigins = [
-  'https://courtpulse.vercel.app',
-  'https://courtpulse.vercel.app', 
-  'https://courtpulse.app'
-];
-allowedOrigins.push(...productionOrigins);
+app.use(helmet());
+// Production accepts only the live CourtPulse site. Local development uses
+// CORS_ORIGIN from the README, typically http://localhost:3000.
+const allowedOrigins: string[] = [];
 
-// Legacy support for FRONTEND_URL
-if (process.env.FRONTEND_URL) {
-  allowedOrigins.push(process.env.FRONTEND_URL);
+if (process.env.NODE_ENV === 'production') {
+  allowedOrigins.push('https://courtpulse.app');
+} else if (process.env.CORS_ORIGIN) {
+  allowedOrigins.push(
+    ...process.env.CORS_ORIGIN.split(',').map(origin => origin.trim()).filter(Boolean)
+  );
 }
 
 
@@ -63,7 +59,6 @@ app.get('/health', (req: express.Request, res: express.Response) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/courts', courtRoutes);
-app.use('/api/test-error', testErrorRoutes);
 
 // Error handling middleware (must be last)
 app.use(notFound);
