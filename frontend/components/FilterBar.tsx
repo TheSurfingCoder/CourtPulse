@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { ChevronDown, SlidersIcon } from 'lucide-react';
+import { formatSportLabel, formatSurfaceLabel } from '@/lib/filterLabels';
+
+type DropdownId = 'sports' | 'surfaces' | 'location' | 'access' | 'lights';
 
 interface FilterBarProps {
   filters: {
@@ -28,41 +31,56 @@ export default function FilterBar({
   availableSports,
   availableSurfaces
 }: FilterBarProps) {
-  const [isSportsDropdownOpen, setIsSportsDropdownOpen] = useState(false);
-  const [isSurfacesDropdownOpen, setIsSurfacesDropdownOpen] = useState(false);
-  const [isLocationDropdownOpen, setIsLocationDropdownOpen] = useState(false);
-  const [isAccessDropdownOpen, setIsAccessDropdownOpen] = useState(false);
-  const [isLightsDropdownOpen, setIsLightsDropdownOpen] = useState(false);
-  
+  const [openDropdown, setOpenDropdown] = useState<DropdownId | null>(null);
+
   const sportsDropdownRef = useRef<HTMLDivElement>(null);
   const surfacesDropdownRef = useRef<HTMLDivElement>(null);
   const locationDropdownRef = useRef<HTMLDivElement>(null);
   const accessDropdownRef = useRef<HTMLDivElement>(null);
   const lightsDropdownRef = useRef<HTMLDivElement>(null);
 
-  // Close dropdowns when clicking outside
+  const isSportsDropdownOpen = openDropdown === 'sports';
+  const isSurfacesDropdownOpen = openDropdown === 'surfaces';
+  const isLocationDropdownOpen = openDropdown === 'location';
+  const isAccessDropdownOpen = openDropdown === 'access';
+  const isLightsDropdownOpen = openDropdown === 'lights';
+
+  const toggleDropdown = (dropdown: DropdownId) => {
+    setOpenDropdown(current => (current === dropdown ? null : dropdown));
+  };
+
+  // Close the open dropdown on an outside click or Escape
   useEffect(() => {
+    if (!openDropdown) return;
+
+    const dropdownRefs: Record<DropdownId, React.RefObject<HTMLDivElement>> = {
+      sports: sportsDropdownRef,
+      surfaces: surfacesDropdownRef,
+      location: locationDropdownRef,
+      access: accessDropdownRef,
+      lights: lightsDropdownRef
+    };
+
     const handleClickOutside = (event: MouseEvent) => {
-      if (
-        (sportsDropdownRef.current && !sportsDropdownRef.current.contains(event.target as Node)) &&
-        (surfacesDropdownRef.current && !surfacesDropdownRef.current.contains(event.target as Node)) &&
-        (locationDropdownRef.current && !locationDropdownRef.current.contains(event.target as Node)) &&
-        (accessDropdownRef.current && !accessDropdownRef.current.contains(event.target as Node)) &&
-        (lightsDropdownRef.current && !lightsDropdownRef.current.contains(event.target as Node))
-      ) {
-        setIsSportsDropdownOpen(false);
-        setIsSurfacesDropdownOpen(false);
-        setIsLocationDropdownOpen(false);
-        setIsAccessDropdownOpen(false);
-        setIsLightsDropdownOpen(false);
+      const openDropdownElement = dropdownRefs[openDropdown].current;
+      if (openDropdownElement && !openDropdownElement.contains(event.target as Node)) {
+        setOpenDropdown(null);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenDropdown(null);
       }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [openDropdown]);
 
   const toggleSport = (sport: string) => {
     setFilters({
@@ -128,7 +146,9 @@ export default function FilterBar({
         {/* Sport Filter - Multi-select */}
         <div className="relative" ref={sportsDropdownRef}>
           <button
-            onClick={() => setIsSportsDropdownOpen(!isSportsDropdownOpen)}
+            onClick={() => toggleDropdown('sports')}
+            aria-haspopup="true"
+            aria-expanded={isSportsDropdownOpen}
             className="bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 pr-8 text-sm font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer flex items-center gap-2"
           >
             <span>Sports ({filters.sport.length})</span>
@@ -144,7 +164,7 @@ export default function FilterBar({
                     onChange={() => toggleSport(sport)}
                     className="mr-2"
                   />
-                  <span className="text-sm capitalize">{sport}</span>
+                  <span className="text-sm">{formatSportLabel(sport)}</span>
                 </label>
               ))}
             </div>
@@ -154,7 +174,9 @@ export default function FilterBar({
         {/* Surface Filter - Multi-select */}
         <div className="relative" ref={surfacesDropdownRef}>
           <button
-            onClick={() => setIsSurfacesDropdownOpen(!isSurfacesDropdownOpen)}
+            onClick={() => toggleDropdown('surfaces')}
+            aria-haspopup="true"
+            aria-expanded={isSurfacesDropdownOpen}
             className="bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 pr-8 text-sm font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer flex items-center gap-2"
           >
             <span>Surfaces ({filters.surface_type.length})</span>
@@ -170,7 +192,7 @@ export default function FilterBar({
                     onChange={() => toggleSurface(surface)}
                     className="mr-2"
                   />
-                  <span className="text-sm capitalize">{surface}</span>
+                  <span className="text-sm">{formatSurfaceLabel(surface)}</span>
                 </label>
               ))}
             </div>
@@ -180,7 +202,9 @@ export default function FilterBar({
         {/* Location Filter - Radio button style for school/non-school/unknown */}
         <div className="relative" ref={locationDropdownRef}>
           <button
-            onClick={() => setIsLocationDropdownOpen(!isLocationDropdownOpen)}
+            onClick={() => toggleDropdown('location')}
+            aria-haspopup="true"
+            aria-expanded={isLocationDropdownOpen}
             className="bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 pr-8 text-sm font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer flex items-center gap-2"
           >
             <span>Location {filters.school === true ? '(Schools)' : filters.school === false ? '(Non-schools)' : ''}</span>
@@ -225,7 +249,9 @@ export default function FilterBar({
         {/* Access Filter - Radio button style for public/private/unknown */}
         <div className="relative" ref={accessDropdownRef}>
           <button
-            onClick={() => setIsAccessDropdownOpen(!isAccessDropdownOpen)}
+            onClick={() => toggleDropdown('access')}
+            aria-haspopup="true"
+            aria-expanded={isAccessDropdownOpen}
             className="bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 pr-8 text-sm font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer flex items-center gap-2"
           >
             <span>Access {filters.is_public === true ? '(Public)' : filters.is_public === false ? '(Private)' : filters.is_public === null ? '(Unknown)' : ''}</span>
@@ -280,7 +306,9 @@ export default function FilterBar({
         {/* Lights Filter - Radio button style for has lights/no lights/unknown */}
         <div className="relative" ref={lightsDropdownRef}>
           <button
-            onClick={() => setIsLightsDropdownOpen(!isLightsDropdownOpen)}
+            onClick={() => toggleDropdown('lights')}
+            aria-haspopup="true"
+            aria-expanded={isLightsDropdownOpen}
             className="bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 pr-8 text-sm font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer flex items-center gap-2"
           >
             <span>Lights {filters.has_lights === true ? '(Yes)' : filters.has_lights === false ? '(No)' : filters.has_lights === null ? '(Unknown)' : ''}</span>
