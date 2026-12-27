@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { X, MapPin } from 'lucide-react';
+import { formatSportLabel, formatSurfaceLabel } from '@/lib/filterLabels';
 
 interface CreateCourtModalProps {
   isOpen: boolean;
@@ -152,7 +153,7 @@ export default function CreateCourtModal({
             >
               <option value="">Select sport...</option>
               {availableSports.map((sport) => (
-                <option key={sport} value={sport}>{sport.charAt(0).toUpperCase() + sport.slice(1)}</option>
+                <option key={sport} value={sport}>{formatSportLabel(sport)}</option>
               ))}
             </select>
           </div>
@@ -168,7 +169,7 @@ export default function CreateCourtModal({
             >
               <option value="">Select surface...</option>
               {availableSurfaces.filter(s => s.toLowerCase() !== 'unknown').map((surface) => (
-                <option key={surface} value={surface}>{surface.charAt(0).toUpperCase() + surface.slice(1)}</option>
+                <option key={surface} value={surface}>{formatSurfaceLabel(surface)}</option>
               ))}
             </select>
           </div>
