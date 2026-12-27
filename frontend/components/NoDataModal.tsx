@@ -1,30 +1,73 @@
 'use client';
 
+import { useEffect } from 'react';
+import { X } from 'lucide-react';
+
 interface NoDataModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Zooms the map out without searching. Omit when zooming out would drop below the searchable zoom. */
+  onZoomOut?: () => void;
 }
 
-export default function NoDataModal({ isOpen, onClose }: NoDataModalProps) {
+export default function NoDataModal({ isOpen, onClose, onZoomOut }: NoDataModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 p-6">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="no-data-modal-title"
+    >
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative bg-white rounded-lg shadow-xl max-w-md w-full mx-4 p-6">
+        <button
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute top-3 right-3 text-gray-400 hover:text-gray-600"
+        >
+          <X className="h-5 w-5" />
+        </button>
         <div className="text-center">
           <div className="text-6xl mb-4">😔</div>
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">
-            Sorry!
+          <h2 id="no-data-modal-title" className="text-2xl font-bold text-gray-900 mb-2">
+            Sorry, no courts found in this area
           </h2>
           <p className="text-gray-600 mb-6">
-            We don't have any courts in your area yet. Try zooming out or searching a different location.
+            {onZoomOut
+              ? 'Try zooming out or moving the map, then tap Search Area to look again.'
+              : 'Try moving the map, then tap Search Area to look again.'}
           </p>
-          <button
-            onClick={onClose}
-            className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors"
-          >
-            Got it
-          </button>
+          <div className="flex justify-center gap-3">
+            {onZoomOut && (
+              <button
+                onClick={onZoomOut}
+                className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors"
+              >
+                Zoom out
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className={
+                onZoomOut
+                  ? 'px-6 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 font-medium rounded-lg transition-colors'
+                  : 'px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors'
+              }
+            >
+              Got it
+            </button>
+          </div>
         </div>
       </div>
     </div>
