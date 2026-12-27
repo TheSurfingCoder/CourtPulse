@@ -1,7 +1,9 @@
 import pool from '../../config/database';
-import { DatabaseError } from 'pg';
+import { DatabaseError, PoolClient } from 'pg';
 import * as Sentry from '@sentry/node';
-import { DatabaseException, DeadlockException, LockTimeoutException } from '../exceptions';
+import { DatabaseException, DeadlockException, DuplicateCourtException, LockTimeoutException, OutsideCoverageException, ValidationException } from '../exceptions';
+import { setAuditContext } from '../utils/auditContext';
+import { CoverageAreaModel } from './CoverageArea';
 
 function isPgError(error: unknown): error is DatabaseError {
     return error instanceof DatabaseError;
@@ -34,7 +36,49 @@ export interface CourtInput {
     is_public: boolean;
     has_lights?: boolean | null;
     cluster_group_name?: string | null;
+    court_name?: string | null;
     school?: boolean;
+    source?: string;
+    region?: string;
+    created_by?: string | null;
+}
+
+const SPORT_TYPES = new Set([
+    'basketball',
+    'tennis',
+    'soccer',
+    'volleyball',
+    'handball',
+    'other',
+    'pickleball',
+    'american_football',
+    'baseball',
+    'beachvolleyball'
+]);
+
+const SURFACE_TYPES = new Set([
+    'asphalt',
+    'concrete',
+    'wood',
+    'synthetic',
+    'clay',
+    'grass',
+    'other'
+]);
+
+export function isSportType(value: string): boolean {
+    return SPORT_TYPES.has(value);
+}
+
+export function isSurfaceType(value: string): boolean {
+    return SURFACE_TYPES.has(value);
+}
+
+function mapCourtWriteError(error: unknown): never {
+    if (isPgError(error) && (error.code === '22P02' || error.code === '22001' || error.code === '22003' || error.code === '23514')) {
+        throw new ValidationException('Court data is invalid');
+    }
+    throw error;
 }
 
 export interface ClusterFieldsInput {
@@ -52,8 +96,8 @@ export class CourtModel {
                 COALESCE(individual_court_name, fallback_name, 'Unknown Court') as name,
                 COALESCE(facility_name, 'Unknown') as cluster_group_name,
                 sport as type, 
-                ST_X(centroid::geometry) as lat, 
-                ST_Y(centroid::geometry) as lng,
+                ST_Y(centroid::geometry) as lat,
+                ST_X(centroid::geometry) as lng,
                 COALESCE(surface_type::text, 'Unknown') as surface, 
                 is_public,
                 has_lights,
@@ -63,7 +107,7 @@ export class CourtModel {
                 created_at, 
                 updated_at
             FROM courts 
-            WHERE id = $1 AND centroid IS NOT NULL
+            WHERE id = $1 AND centroid IS NOT NULL AND deleted_at IS NULL
         `, [id]);
         return result.rows[0] || null;
     }
@@ -75,8 +119,8 @@ export class CourtModel {
                 COALESCE(individual_court_name, fallback_name, 'Unknown Court') as name,
                 COALESCE(facility_name, 'Unknown') as cluster_group_name,
                 sport as type, 
-                ST_X(centroid::geometry) as lat, 
-                ST_Y(centroid::geometry) as lng,
+                ST_Y(centroid::geometry) as lat,
+                ST_X(centroid::geometry) as lng,
                 COALESCE(surface_type::text, 'Unknown') as surface, 
                 is_public,
                 has_lights,
@@ -86,24 +130,97 @@ export class CourtModel {
                 created_at, 
                 updated_at
             FROM courts 
-            WHERE sport = $1 AND centroid IS NOT NULL
+            WHERE sport = $1 AND centroid IS NOT NULL AND deleted_at IS NULL
             ORDER BY COALESCE(individual_court_name, fallback_name, 'Unknown Court')
         `, [type]);
         return result.rows;
     }
 
-    static async create(courtData: CourtInput): Promise<Court> {
-        const { name, type, lat, lng, surface, is_public, has_lights } = courtData;
-        const result = await pool.query(`
-            INSERT INTO courts (fallback_name, sport, centroid, surface_type, is_public, has_lights, region)
-            VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6, $7, 'sf_bay')
-            RETURNING 
-                id, 
+    static async findNearbyDuplicate(
+        client: PoolClient,
+        sport: string,
+        lat: number,
+        lng: number,
+        radiusMeters: number = 25
+    ): Promise<boolean> {
+        const result = await client.query(
+            `
+            SELECT id
+            FROM courts
+            WHERE sport = $1
+              AND deleted_at IS NULL
+              AND centroid IS NOT NULL
+              AND ST_DWithin(
+                    centroid,
+                    ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
+                    $4
+                  )
+            LIMIT 1
+            `,
+            [sport, lng, lat, radiusMeters]
+        );
+        return result.rows.length > 0;
+    }
+
+    static async createCourt(
+        courtData: CourtInput,
+        auditContext: {
+            changed_by_type: string;
+            changed_by_id: string;
+            changed_by_email?: string;
+            changed_by_role?: string;
+            change_source?: string;
+        },
+        userId: string
+    ): Promise<Court> {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await setAuditContext(client, auditContext);
+
+            const region = await CoverageAreaModel.findRegionForPoint(courtData.lat, courtData.lng, client);
+            if (!region) {
+                throw new OutsideCoverageException();
+            }
+
+            const court = await this.create(client, {
+                ...courtData,
+                region,
+                created_by: userId
+            });
+            await client.query(`UPDATE users SET edits_count = edits_count + 1 WHERE id = $1`, [userId]);
+            await client.query('COMMIT');
+            return court;
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    static async create(client: PoolClient, courtData: CourtInput): Promise<Court> {
+        const { name, type, lat, lng, surface, is_public, has_lights, court_name, region, created_by } = courtData;
+        // facility_name is the map label (cluster_group_name). fallback_name is the
+        // per-court label that reads and edits already use. individual_court_name is
+        // reserved for generated cluster labels like "Court 1" and is constrained to
+        // that pattern, so a free-text court name cannot be stored there.
+        const fallbackName = court_name && court_name.trim() !== '' ? court_name.trim() : name;
+        try {
+            if (await this.findNearbyDuplicate(client, type, lat, lng)) {
+                throw new DuplicateCourtException();
+            }
+
+            const result = await client.query(`
+            INSERT INTO courts (facility_name, fallback_name, sport, centroid, surface_type, is_public, has_lights, region, source, created_by)
+            VALUES ($1::text, $8::varchar, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6, $7, $9, 'user', $10)
+            RETURNING
+                id,
                 COALESCE(individual_court_name, fallback_name, 'Unknown Court') as name,
                 COALESCE(facility_name, 'Unknown') as cluster_group_name,
-                sport as type, 
-                ST_X(centroid::geometry) as lat, 
-                ST_Y(centroid::geometry) as lng,
+                sport as type,
+                ST_Y(centroid::geometry) as lat,
+                ST_X(centroid::geometry) as lng,
                 COALESCE(surface_type::text, 'Unknown') as surface, 
                 is_public,
                 has_lights,
@@ -112,11 +229,28 @@ export class CourtModel {
                 region,
                 created_at, 
                 updated_at
-        `, [name, type, lng, lat, surface, is_public, has_lights ?? null]);
-        return result.rows[0];
+        `, [name, type, lng, lat, surface, is_public, has_lights ?? null, fallbackName, region, created_by ?? null]);
+            return result.rows[0];
+        } catch (error) {
+            if (error instanceof DuplicateCourtException) {
+                throw error;
+            }
+            mapCourtWriteError(error);
+        }
     }
 
-    static async update(id: number, courtData: Partial<CourtInput>, clusterFields?: ClusterFieldsInput): Promise<Court | null> {
+    static async update(
+        id: number,
+        courtData: Partial<CourtInput>,
+        clusterFields?: ClusterFieldsInput,
+        auditContext?: {
+            changed_by_type: string;
+            changed_by_id: string;
+            changed_by_email?: string;
+            changed_by_role?: string;
+            change_source?: string;
+        }
+    ): Promise<Court | null> {
         const fields: string[] = [];
         const values: any[] = [];
         let paramCount = 1;
@@ -206,10 +340,14 @@ export class CourtModel {
                 // Set lock timeout to prevent indefinite waits
                 await client.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT_MS}ms'`);
 
+                if (auditContext) {
+                    await setAuditContext(client, auditContext);
+                }
+
                 const existingCourtResult = await client.query(`
                     SELECT id, cluster_id, facility_name
                     FROM courts
-                    WHERE id = $1
+                    WHERE id = $1 AND deleted_at IS NULL
                     FOR UPDATE
                 `, [id]);
 
@@ -227,7 +365,7 @@ export class CourtModel {
                     await client.query(`
                         UPDATE courts 
                         SET ${fields.join(', ')}
-                        WHERE id = $${paramCount}
+                        WHERE id = $${paramCount} AND deleted_at IS NULL
                     `, values);
                 }
 
@@ -268,7 +406,7 @@ export class CourtModel {
                         await client.query(`
                             UPDATE courts 
                             SET ${clusterAssignments.join(', ')}
-                            WHERE ${identifierClause}
+                            WHERE ${identifierClause} AND deleted_at IS NULL
                         `, clusterValues);
                     }
                 }
@@ -281,7 +419,7 @@ export class CourtModel {
                     await client.query(`
                         UPDATE courts 
                         SET updated_at = NOW()
-                        WHERE id = $1
+                        WHERE id = $1 AND deleted_at IS NULL
                     `, [id]);
                 }
 
@@ -364,6 +502,10 @@ export class CourtModel {
                         : new LockTimeoutException('court_update', LOCK_TIMEOUT_MS, error);
                 }
 
+                if (isPgError(error) && (error.code === '22P02' || error.code === '22001' || error.code === '22003' || error.code === '23514')) {
+                    throw new ValidationException('Court data is invalid');
+                }
+
                 throw new DatabaseException('Court update failed', error);
             }
         }
@@ -375,9 +517,36 @@ export class CourtModel {
         return null;
     }
 
-    static async delete(id: number): Promise<boolean> {
-        const result = await pool.query('DELETE FROM courts WHERE id = $1', [id]);
-        return (result.rowCount ?? 0) > 0;
+    static async delete(
+        id: number,
+        auditContext: {
+            changed_by_type: string;
+            changed_by_id: string;
+            changed_by_email?: string;
+            changed_by_role?: string;
+            change_source?: string;
+        }
+    ): Promise<boolean> {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await setAuditContext(client, auditContext);
+            const result = await client.query(
+                `
+                UPDATE courts
+                SET deleted_at = NOW(), updated_at = NOW()
+                WHERE id = $1 AND deleted_at IS NULL
+                `,
+                [id]
+            );
+            await client.query('COMMIT');
+            return (result.rowCount ?? 0) > 0;
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     static async searchCourts(filters: {
@@ -406,7 +575,7 @@ export class CourtModel {
                 created_at, 
                 updated_at
             FROM courts
-            WHERE centroid IS NOT NULL
+            WHERE centroid IS NOT NULL AND deleted_at IS NULL
         `;
         
         const queryParams: any[] = [];
@@ -476,9 +645,9 @@ export class CourtModel {
     }
 
     static async getMetadata(): Promise<{ sports: string[]; surfaceTypes: string[] }> {
-        const sportsResult = await pool.query(`SELECT DISTINCT sport FROM courts ORDER BY sport`);
+        const sportsResult = await pool.query(`SELECT DISTINCT sport FROM courts WHERE deleted_at IS NULL ORDER BY sport`);
         // Use COALESCE to convert NULL to 'Unknown', matching how courts are displayed
-        const surfaceTypesResult = await pool.query(`SELECT DISTINCT COALESCE(surface_type::text, 'Unknown') as surface_type FROM courts ORDER BY surface_type`);
+        const surfaceTypesResult = await pool.query(`SELECT DISTINCT COALESCE(surface_type::text, 'Unknown') as surface_type FROM courts WHERE deleted_at IS NULL ORDER BY surface_type`);
         
         return {
             sports: sportsResult.rows.map(row => row.sport),

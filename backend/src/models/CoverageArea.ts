@@ -1,4 +1,5 @@
 import pool from '../../config/database';
+import { PoolClient } from 'pg';
 import { Polygon } from 'geojson';
 
 export interface CoverageArea {
@@ -51,6 +52,30 @@ export class CoverageAreaModel {
         `, [region]);
 
         return result.rows;
+    }
+
+    /**
+     * Return the coverage region that contains this point, if any.
+     */
+    static async findRegionForPoint(
+        lat: number,
+        lng: number,
+        client: PoolClient | typeof pool = pool
+    ): Promise<string | null> {
+        const result = await client.query(
+            `
+            SELECT region
+            FROM coverage_areas
+            WHERE ST_Intersects(
+                boundary,
+                ST_SetSRID(ST_MakePoint($1, $2), 4326)
+            )
+            ORDER BY id
+            LIMIT 1
+            `,
+            [lng, lat]
+        );
+        return result.rows[0]?.region ?? null;
     }
 
     /**

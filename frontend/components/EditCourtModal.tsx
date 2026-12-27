@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatSportLabel, formatSurfaceLabel } from '@/lib/filterLabels';
 
 
 interface CourtData {
@@ -164,7 +165,7 @@ export default function EditCourtModal({ isOpen, onClose, court, onSave, availab
               <option value="">Select sport...</option>
               {availableSports.map((sport) => (
                 <option key={sport} value={sport}>
-                  {sport.charAt(0).toUpperCase() + sport.slice(1)}
+                  {formatSportLabel(sport)}
                 </option>
               ))}
             </select>
@@ -182,7 +183,7 @@ export default function EditCourtModal({ isOpen, onClose, court, onSave, availab
               <option value="">Select surface...</option>
               {availableSurfaces.map((surface) => (
                 <option key={surface} value={surface}>
-                  {surface.charAt(0).toUpperCase() + surface.slice(1)}
+                  {formatSurfaceLabel(surface)}
                 </option>
               ))}
             </select>

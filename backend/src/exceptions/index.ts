@@ -104,6 +104,18 @@ export class DuplicateCourtException extends ConflictException {
   }
 }
 
+export class DuplicateDeletionRequestException extends ConflictException {
+  constructor() {
+    super('You have already requested deletion of this court', 'DUPLICATE_DELETION_REQUEST');
+  }
+}
+
+export class OutsideCoverageException extends ValidationException {
+  constructor() {
+    super('This location is outside the supported coverage area', 'OUTSIDE_COVERAGE');
+  }
+}
+
 // ============================================
 // Database Exceptions (500, but with context)
 // ============================================

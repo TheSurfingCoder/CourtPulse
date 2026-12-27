@@ -154,6 +154,11 @@ NODE_ENV=development
 # Security
 JWT_SECRET=your_secret_key
 CORS_ORIGIN=http://localhost:3000
+
+# Email
+RESEND_API_KEY=
+FROM_EMAIL=CourtPulse <onboarding@resend.dev>
+ADMIN_NOTIFICATION_EMAIL=admin@example.com
 ```
 
 ### Frontend (.env)
