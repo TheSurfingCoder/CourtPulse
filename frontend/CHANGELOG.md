@@ -1,5 +1,12 @@
 # @courtpulse/frontend
 
+## [1.17.2](https://github.com/TheSurfingCoder/CourtPulse/compare/frontend-v1.17.1...frontend-v1.17.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **frontend:** make Search Area match the visible map and show modal on empty results ([#135](https://github.com/TheSurfingCoder/CourtPulse/issues/135)) ([814a024](https://github.com/TheSurfingCoder/CourtPulse/commit/814a0249d14d7d197747674b8f0dd9a72745158d))
+
 ## [1.17.1](https://github.com/TheSurfingCoder/CourtPulse/compare/frontend-v1.17.0...frontend-v1.17.1) (2026-05-22)
 
 
