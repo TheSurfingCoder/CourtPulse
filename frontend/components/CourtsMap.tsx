@@ -37,6 +37,30 @@ import {
   type Bbox
 } from '@/lib/map/searchArea';
 
+function courtWriteErrorDescription(code: string, fallback: string): string {
+  switch (code) {
+    case 'DUPLICATE_COURT':
+      return 'A court of this sport already exists nearby.';
+    case 'OUTSIDE_COVERAGE':
+      return 'This location is outside the supported coverage area.';
+    case 'VALIDATION_ERROR':
+    case 'MISSING_FIELDS':
+    case 'INVALID_COORDINATES':
+      return 'Please check the court details and try again.';
+    case 'DUPLICATE_DELETION_REQUEST':
+      return 'You already requested deletion of this court.';
+    case 'RATE_LIMIT_EXCEEDED':
+      return 'Too many requests. Please try again later.';
+    case 'SERVICE_UNAVAILABLE':
+    case 'EMAIL_NOT_CONFIGURED':
+      return 'Could not send the deletion request. Please try again later.';
+    case 'COURT_NOT_FOUND':
+      return 'This court no longer exists.';
+    default:
+      return fallback;
+  }
+}
+
 interface CourtsMapProps {
   className?: string;
   filters: {
@@ -758,10 +782,12 @@ export default function CourtsMap({
         return;
       }
 
-      if (err instanceof NetworkError) {
+      if (err instanceof RateLimitError) {
+        toast.error('Too many requests', { description: 'Please wait and try adding the court again.' });
+      } else if (err instanceof NetworkError) {
         toast.error('Unable to connect', { description: 'The server may be temporarily unavailable.' });
       } else if (err instanceof APIError) {
-        toast.error('Failed to add court', { description: err.message });
+        toast.error('Failed to add court', { description: courtWriteErrorDescription(err.code, 'Please check the court details and try again.') });
       } else {
         toast.error('Failed to add court', { description: 'Please try again.' });
       }
@@ -786,7 +812,7 @@ export default function CourtsMap({
   // Handle admin delete
   const handleDeleteCourt = async (court: Court) => {
     const label = court.cluster_group_name || court.name || `Court #${court.id}`;
-    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) {
+    if (!window.confirm(`Delete ${label}? It will be hidden from the map.`)) {
       return;
     }
     try {
@@ -808,7 +834,7 @@ export default function CourtsMap({
       if (err instanceof NetworkError) {
         toast.error('Unable to connect', { description: 'Please try again.' });
       } else if (err instanceof APIError) {
-        toast.error('Delete failed', { description: err.message });
+        toast.error('Delete failed', { description: courtWriteErrorDescription(err.code, 'Please try again.') });
       } else {
         toast.error('Delete failed', { description: 'Please try again.' });
       }
@@ -838,10 +864,12 @@ export default function CourtsMap({
         router.push('/auth/login');
         return;
       }
-      if (err instanceof NetworkError) {
+      if (err instanceof RateLimitError) {
+        toast.error('Too many requests', { description: 'Please wait and try the deletion request again.' });
+      } else if (err instanceof NetworkError) {
         toast.error('Unable to connect', { description: 'Please try again.' });
       } else if (err instanceof APIError) {
-        toast.error('Request failed', { description: err.message });
+        toast.error('Request failed', { description: courtWriteErrorDescription(err.code, 'Could not send the deletion request. Please try again later.') });
       } else {
         toast.error('Request failed', { description: 'Please try again.' });
       }
