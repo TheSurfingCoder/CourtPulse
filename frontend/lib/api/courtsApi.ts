@@ -40,6 +40,7 @@ export interface SearchFilters {
 export interface CourtsMetadata {
   sports: string[];
   surfaceTypes: string[];
+  surfacesBySport: Record<string, string[]>;
 }
 
 export interface CoverageArea {

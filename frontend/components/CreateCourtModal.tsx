@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { X, MapPin } from 'lucide-react';
 import { formatSportLabel, formatSurfaceLabel } from '@/lib/filterLabels';
+import { getSurfaceOptionsForSport } from '@/lib/courtSurfaces';
 
 interface CreateCourtModalProps {
   isOpen: boolean;
@@ -20,7 +21,7 @@ interface CreateCourtModalProps {
     has_lights: boolean | null;
   }) => Promise<void>;
   availableSports: string[];
-  availableSurfaces: string[];
+  surfacesBySport: Record<string, string[]>;
 }
 
 export default function CreateCourtModal({
@@ -30,7 +31,7 @@ export default function CreateCourtModal({
   lng,
   onCreated,
   availableSports,
-  availableSurfaces,
+  surfacesBySport,
 }: CreateCourtModalProps) {
   const [formData, setFormData] = useState({
     cluster_group_name: '',
@@ -44,6 +45,17 @@ export default function CreateCourtModal({
   const [errors, setErrors] = useState<string[]>([]);
 
   if (!isOpen || lat === null || lng === null) return null;
+
+  const surfaceOptions = getSurfaceOptionsForSport(formData.type, surfacesBySport);
+
+  const handleSportChange = (sport: string) => {
+    const nextOptions = getSurfaceOptionsForSport(sport, surfacesBySport);
+    setFormData({
+      ...formData,
+      type: sport,
+      surface: nextOptions.includes(formData.surface) ? formData.surface : '',
+    });
+  };
 
   const validate = (): string[] => {
     const errs: string[] = [];
@@ -148,7 +160,7 @@ export default function CreateCourtModal({
             </label>
             <select
               value={formData.type}
-              onChange={(e) => setFormData({ ...formData, type: e.target.value })}
+              onChange={(e) => handleSportChange(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="">Select sport...</option>
@@ -165,10 +177,11 @@ export default function CreateCourtModal({
             <select
               value={formData.surface}
               onChange={(e) => setFormData({ ...formData, surface: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              disabled={!formData.type}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100 disabled:text-gray-500"
             >
-              <option value="">Select surface...</option>
-              {availableSurfaces.filter(s => s.toLowerCase() !== 'unknown').map((surface) => (
+              <option value="">{formData.type ? 'Select surface...' : 'Select a sport first'}</option>
+              {surfaceOptions.map((surface) => (
                 <option key={surface} value={surface}>{formatSurfaceLabel(surface)}</option>
               ))}
             </select>

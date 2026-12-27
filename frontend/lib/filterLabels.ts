@@ -12,11 +12,16 @@ const SPORT_LABELS: Record<string, string> = {
 };
 
 const SURFACE_LABELS: Record<string, string> = {
+  acrylic: 'Acrylic (Hard/Sport Court)',
+  artificial_turf: 'Artificial Turf',
   asphalt: 'Asphalt',
   clay: 'Clay',
   concrete: 'Concrete',
+  dirt: 'Dirt',
   grass: 'Grass',
   other: 'Other',
+  rubber: 'Rubber',
+  sand: 'Sand',
   synthetic: 'Synthetic',
   unknown: 'Unknown',
   wood: 'Wood',

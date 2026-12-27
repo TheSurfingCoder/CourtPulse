@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatSportLabel, formatSurfaceLabel } from '@/lib/filterLabels';
+import { getSurfaceOptionsForSport } from '@/lib/courtSurfaces';
 
 
 interface CourtData {
@@ -27,10 +28,10 @@ interface EditCourtModalProps {
   court: CourtData | null;
   onSave: (updatedCourt: CourtData) => void;
   availableSports: string[];
-  availableSurfaces: string[];
+  surfacesBySport: Record<string, string[]>;
 }
 
-export default function EditCourtModal({ isOpen, onClose, court, onSave, availableSports, availableSurfaces }: EditCourtModalProps) {
+export default function EditCourtModal({ isOpen, onClose, court, onSave, availableSports, surfacesBySport }: EditCourtModalProps) {
   const [formData, setFormData] = useState({
     cluster_group_name: '',
     name: '',
@@ -56,6 +57,25 @@ export default function EditCourtModal({ isOpen, onClose, court, onSave, availab
   }, [court]);
 
   if (!isOpen || !court) return null;
+
+  // Keep the court's saved surface (e.g. "Unknown") selectable while its sport is unchanged.
+  const getSurfaceOptions = (sport: string): string[] => {
+    const options = getSurfaceOptionsForSport(sport, surfacesBySport);
+    if (sport === court.type && court.surface && !options.includes(court.surface)) {
+      return [court.surface, ...options];
+    }
+    return options;
+  };
+
+  const surfaceOptions = getSurfaceOptions(formData.type);
+
+  const handleSportChange = (sport: string) => {
+    setFormData({
+      ...formData,
+      type: sport,
+      surface: getSurfaceOptions(sport).includes(formData.surface) ? formData.surface : '',
+    });
+  };
 
   // Validate form and return array of errors
   const validateForm = (): string[] => {
@@ -159,7 +179,7 @@ export default function EditCourtModal({ isOpen, onClose, court, onSave, availab
             </label>
             <select
               value={formData.type}
-              onChange={(e) => setFormData({ ...formData, type: e.target.value })}
+              onChange={(e) => handleSportChange(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="">Select sport...</option>
@@ -178,10 +198,11 @@ export default function EditCourtModal({ isOpen, onClose, court, onSave, availab
             <select
               value={formData.surface}
               onChange={(e) => setFormData({ ...formData, surface: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              disabled={!formData.type}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100 disabled:text-gray-500"
             >
-              <option value="">Select surface...</option>
-              {availableSurfaces.map((surface) => (
+              <option value="">{formData.type ? 'Select surface...' : 'Select a sport first'}</option>
+              {surfaceOptions.map((surface) => (
                 <option key={surface} value={surface}>
                   {formatSurfaceLabel(surface)}
                 </option>
