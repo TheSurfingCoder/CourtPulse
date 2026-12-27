@@ -38,6 +38,7 @@ export default function Home() {
   const [rateLimitUntil, setRateLimitUntil] = useState<number | null>(null);
   const [availableSports, setAvailableSports] = useState<string[]>([]);
   const [availableSurfaces, setAvailableSurfaces] = useState<string[]>([]);
+  const [surfacesBySport, setSurfacesBySport] = useState<Record<string, string[]>>({});
 
   // Fetch metadata and select all options initially
   useEffect(() => {
@@ -50,6 +51,7 @@ export default function Home() {
           if (result.success && result.data) {
             setAvailableSports(result.data.sports || []);
             setAvailableSurfaces(result.data.surfaceTypes || []);
+            setSurfacesBySport(result.data.surfacesBySport || {});
             // Select all sports and all surfaces by default
             setFilters({
               sport: result.data.sports || [],
@@ -101,6 +103,14 @@ export default function Home() {
     });
   };
 
+  // The filter bar lists surfaces that have courts. When a court is saved with a
+  // surface that had none yet, add it (selected) so the court isn't filtered out.
+  const handleSurfaceSaved = (surface: string) => {
+    if (availableSurfaces.includes(surface)) return;
+    setAvailableSurfaces(prev => [...prev, surface].sort());
+    setFilters(prev => ({ ...prev, surface_type: [...prev.surface_type, surface] }));
+  };
+
   const handleRetry = () => {
     // Check if rate limit period has passed
     if (rateLimitUntil && Date.now() < rateLimitUntil) {
@@ -143,7 +153,8 @@ export default function Home() {
           onViewportChange={handleViewportChange}
           onRateLimitExceeded={handleRateLimitExceeded}
           availableSports={availableSports}
-          availableSurfaces={availableSurfaces}
+          surfacesBySport={surfacesBySport}
+          onSurfaceSaved={handleSurfaceSaved}
         />
       </main>
       

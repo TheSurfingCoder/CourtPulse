@@ -481,14 +481,30 @@ export class CourtModel {
         return result.rows;
     }
 
-    static async getMetadata(): Promise<{ sports: string[]; surfaceTypes: string[] }> {
+    static async getMetadata(): Promise<{
+        sports: string[];
+        surfaceTypes: string[];
+        surfacesBySport: Record<string, string[]>;
+    }> {
         const sportsResult = await pool.query(`SELECT DISTINCT sport FROM courts ORDER BY sport`);
         // Use COALESCE to convert NULL to 'Unknown', matching how courts are displayed
         const surfaceTypesResult = await pool.query(`SELECT DISTINCT COALESCE(surface_type::text, 'Unknown') as surface_type FROM courts ORDER BY surface_type`);
-        
+        const sportSurfacesResult = await pool.query(`
+            SELECT DISTINCT sport::text AS sport, surface_type::text AS surface_type
+            FROM courts
+            WHERE surface_type IS NOT NULL
+            ORDER BY sport, surface_type
+        `);
+
+        const surfacesBySport: Record<string, string[]> = {};
+        for (const row of sportSurfacesResult.rows) {
+            (surfacesBySport[row.sport] ??= []).push(row.surface_type);
+        }
+
         return {
             sports: sportsResult.rows.map(row => row.sport),
-            surfaceTypes: surfaceTypesResult.rows.map(row => row.surface_type)
+            surfaceTypes: surfaceTypesResult.rows.map(row => row.surface_type),
+            surfacesBySport
         };
     }
 

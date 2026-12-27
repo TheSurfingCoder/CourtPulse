@@ -54,7 +54,8 @@ interface CourtsMapProps {
   onViewportChange: (viewport: { longitude: number; latitude: number; zoom: number }) => void;
   onRateLimitExceeded: (retryAfter: number) => void;
   availableSports: string[];
-  availableSurfaces: string[];
+  surfacesBySport: Record<string, string[]>;
+  onSurfaceSaved: (surface: string) => void;
 }
 
 export default function CourtsMap({ 
@@ -68,7 +69,8 @@ export default function CourtsMap({
   onViewportChange,
   onRateLimitExceeded,
   availableSports,
-  availableSurfaces
+  surfacesBySport,
+  onSurfaceSaved
 }: CourtsMapProps) {
 
   const { user, logout } = useAuth();
@@ -730,6 +732,7 @@ export default function CourtsMap({
 
       // Update the map from the create response. Searching stays manual.
       setCourts(prev => mergeCourts(prev, [created]));
+      onSurfaceSaved(created.surface);
       toast.success('Court added', { description: created.cluster_group_name || data.cluster_group_name });
       setIsCreateModalOpen(false);
       setPendingCourtLocation(null);
@@ -900,6 +903,7 @@ export default function CourtsMap({
           court.id === serverUpdatedCourt.id ? serverUpdatedCourt : court
         )
       );
+      onSurfaceSaved(serverUpdatedCourt.surface);
       
     } catch (err) {
       // CATCH at UI boundary - capture to Sentry with context
@@ -1229,7 +1233,7 @@ export default function CourtsMap({
         court={editingCourt}
         onSave={handleSaveCourt}
         availableSports={availableSports}
-        availableSurfaces={availableSurfaces}
+        surfacesBySport={surfacesBySport}
       />
 
       {/* Create Court Modal */}
@@ -1243,7 +1247,7 @@ export default function CourtsMap({
         lng={pendingCourtLocation?.lng ?? null}
         onCreated={handleCreateCourt}
         availableSports={availableSports}
-        availableSurfaces={availableSurfaces}
+        surfacesBySport={surfacesBySport}
       />
 
       {/* No Data Modal - shown whenever a search-area query returns zero courts */}
