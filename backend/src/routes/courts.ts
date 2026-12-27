@@ -2,13 +2,18 @@
 import express from 'express';
 import * as Sentry from '@sentry/node';
 import pool from '../../config/database';
-import { CourtModel } from '../models/Court';
+import { CourtModel, isSportType, isSurfaceType } from '../models/Court';
 import { CoverageAreaModel } from '../models/CoverageArea';
-import { searchRateLimit } from '../middleware/rateLimiter';
+import {
+  searchRateLimit,
+  createCourtUserRateLimit,
+  createCourtIpRateLimit,
+  deletionRequestUserRateLimit,
+  deletionRequestIpRateLimit
+} from '../middleware/rateLimiter';
 import { asyncHandler } from '../middleware/errorHandler';
 import { authenticateUser, requireAuth, requireAdmin, AuthenticatedRequest } from '../middleware/auth';
-import { setAuditContext } from '../utils/auditContext';
-import { sendDeletionRequestEmail } from '../services/email';
+import { submitDeletionRequest } from '../utils/courtDeletionRequests';
 import {
   InvalidIdException,
   InvalidBboxException,
@@ -189,13 +194,15 @@ router.post(
   '/',
   authenticateUser,
   requireAuth,
+  createCourtIpRateLimit,
+  createCourtUserRateLimit,
   asyncHandler(async (req: AuthenticatedRequest, res: express.Response) => {
     const { name, type, location, surface, is_public, has_lights, court_name } = req.body;
 
     // Validation - throw specific exceptions
     const missingFields: string[] = [];
-    if (!name) missingFields.push('name');
-    if (!type) missingFields.push('type');
+    if (name === undefined || name === null || name === '') missingFields.push('name');
+    if (type === undefined || type === null || type === '') missingFields.push('type');
     if (typeof location?.lat !== 'number' || !Number.isFinite(location.lat)) missingFields.push('location.lat');
     if (typeof location?.lng !== 'number' || !Number.isFinite(location.lng)) missingFields.push('location.lng');
 
@@ -203,38 +210,77 @@ router.post(
       throw new MissingFieldsException(missingFields);
     }
 
+    if (typeof name !== 'string') {
+      throw new ValidationException('Name must be a string');
+    }
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 100) {
+      throw new ValidationException('Name must be between 2 and 100 characters');
+    }
+
+    if (typeof type !== 'string' || !isSportType(type)) {
+      throw new ValidationException('Type must be a supported sport');
+    }
+
+    const resolvedSurface = surface === undefined || surface === null || surface === '' ? 'other' : surface;
+    if (typeof resolvedSurface !== 'string' || !isSurfaceType(resolvedSurface)) {
+      throw new ValidationException('Surface must be a supported surface type');
+    }
+
+    const resolvedPublic = is_public === undefined ? true : is_public;
+    if (typeof resolvedPublic !== 'boolean') {
+      throw new ValidationException('is_public must be a boolean');
+    }
+
+    const resolvedLights = has_lights === undefined ? null : has_lights;
+    if (resolvedLights !== null && typeof resolvedLights !== 'boolean') {
+      throw new ValidationException('has_lights must be a boolean or null');
+    }
+
+    let resolvedCourtName: string | null = null;
+    if (court_name !== undefined && court_name !== null) {
+      if (typeof court_name !== 'string') {
+        throw new ValidationException('Court name must be a string');
+      }
+      const trimmedCourtName = court_name.trim();
+      if (trimmedCourtName.length > 100) {
+        throw new ValidationException('Court name must be 100 characters or fewer');
+      }
+      resolvedCourtName = trimmedCourtName === '' ? null : trimmedCourtName;
+    }
+
     if (location.lat < -90 || location.lat > 90 || location.lng < -180 || location.lng > 180) {
       throw new InvalidCoordinatesException(location.lat, location.lng);
     }
 
-    await setAuditContext({
-      changed_by_type: 'user',
-      changed_by_id: req.user!.id,
-      changed_by_email: req.user!.email,
-      changed_by_role: req.user!.role,
-      change_source: 'web_ui'
-    });
-
-    const court = await CourtModel.create({
-      name,
-      type,
-      lat: location.lat,
-      lng: location.lng,
-      surface: surface || 'other',
-      is_public: is_public ?? true,
-      has_lights: has_lights ?? null,
-      court_name: court_name ?? null
-    });
-
-    await pool.query(`UPDATE users SET edits_count = edits_count + 1 WHERE id = $1`, [req.user!.id]);
+    const court = await CourtModel.createCourt(
+      {
+        name: trimmedName,
+        type,
+        lat: location.lat,
+        lng: location.lng,
+        surface: resolvedSurface,
+        is_public: resolvedPublic,
+        has_lights: resolvedLights,
+        court_name: resolvedCourtName
+      },
+      {
+        changed_by_type: 'user',
+        changed_by_id: req.user!.id,
+        changed_by_email: req.user!.email,
+        changed_by_role: req.user!.role,
+        change_source: 'web_ui'
+      },
+      req.user!.id
+    );
 
     Sentry.metrics.count('court_create.count', 1, {
-      attributes: { sport: type, is_public: String(is_public ?? true) }
+      attributes: { sport: type, is_public: String(resolvedPublic) }
     });
     Sentry.logger.info('Court created', {
       courtId: court.id,
       sport: type,
-      is_public: is_public ?? true
+      is_public: resolvedPublic
     });
 
     return res.status(201).json({
@@ -295,15 +341,13 @@ router.put(
         ? cluster_fields
         : undefined;
 
-    await setAuditContext({
+    const court = await CourtModel.update(id, courtPayload, clusterFields, {
       changed_by_type: 'user',
       changed_by_id: req.user!.id,
       changed_by_email: req.user!.email,
       changed_by_role: req.user!.role,
       change_source: 'web_ui'
     });
-
-    const court = await CourtModel.update(id, courtPayload, clusterFields);
     if (!court) {
       throw new CourtNotFoundException(id);
     }
@@ -333,6 +377,8 @@ router.post(
   '/:id/deletion-request',
   authenticateUser,
   requireAuth,
+  deletionRequestIpRateLimit,
+  deletionRequestUserRateLimit,
   asyncHandler(async (req: AuthenticatedRequest, res: express.Response) => {
     const id = parseInt(req.params.id);
     if (isNaN(id)) throw new InvalidIdException('court');
@@ -350,8 +396,9 @@ router.post(
     }
     const requester = req.user!;
 
-    await sendDeletionRequestEmail({
+    await submitDeletionRequest({
       courtId: id,
+      userId: requester.id,
       courtName: court.cluster_group_name || court.name || `Court #${id}`,
       requesterEmail: requester.email,
       reason: reason || null,
@@ -381,15 +428,13 @@ router.delete(
       throw new InvalidIdException('court');
     }
 
-    await setAuditContext({
+    const deleted = await CourtModel.delete(id, {
       changed_by_type: 'user',
       changed_by_id: req.user!.id,
       changed_by_email: req.user!.email,
       changed_by_role: 'admin',
       change_source: 'web_ui'
     });
-
-    const deleted = await CourtModel.delete(id);
     if (!deleted) {
       throw new CourtNotFoundException(id);
     }

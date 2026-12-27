@@ -1,19 +1,22 @@
-import pool from '../../config/database';
+import { PoolClient } from 'pg';
 
 /**
  * Set PostgreSQL session variables for audit context.
- * When the audit trigger is attached to courts/facilities, it reads these values
- * to record who made the change (user, import_batch, or system).
+ * The third set_config argument is true, so the values last only for the
+ * current transaction. Call this on the same client and transaction as the write.
  */
-export async function setAuditContext(params: {
-  changed_by_type: string; // 'user', 'import_batch', 'system'
-  changed_by_id: string;
-  changed_by_email?: string;
-  changed_by_role?: string;
-  change_source?: string;
-  import_batch_id?: string;
-}): Promise<void> {
-  await pool.query(
+export async function setAuditContext(
+  client: PoolClient,
+  params: {
+    changed_by_type: string; // 'user', 'import_batch', 'system'
+    changed_by_id: string;
+    changed_by_email?: string;
+    changed_by_role?: string;
+    change_source?: string;
+    import_batch_id?: string;
+  }
+): Promise<void> {
+  await client.query(
     `
     SELECT 
       set_config('app.changed_by_type', $1, true),

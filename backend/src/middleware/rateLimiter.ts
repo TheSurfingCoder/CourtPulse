@@ -1,5 +1,6 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import * as Sentry from '@sentry/node';
+import { AuthenticatedRequest } from './auth';
 
 // Rate limiter for search endpoints
 export const searchRateLimit = rateLimit({
@@ -61,3 +62,61 @@ export const magicLinkRateLimit = rateLimit({
     });
   }
 });
+
+function rateLimitHandler(retryAfterSeconds: number) {
+  return (req: AuthenticatedRequest, res: import('express').Response) => {
+    Sentry.metrics.count('rate_limit.exceeded', 1, {
+      attributes: { endpoint: req.path }
+    });
+    Sentry.logger.warn('Rate limit exceeded', {
+      ip: req.ip,
+      userId: req.user?.id,
+      endpoint: req.path,
+      retryAfter: retryAfterSeconds
+    });
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    res.status(429).json({
+      success: false,
+      error: 'Too many requests. Please try again later.',
+      code: 'RATE_LIMIT_EXCEEDED',
+      retryAfter: retryAfterSeconds
+    });
+  };
+}
+
+export const createCourtUserRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || ipKeyGenerator(req.ip || ''),
+  handler: rateLimitHandler(60 * 60)
+});
+
+export const createCourtIpRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip || ''),
+  handler: rateLimitHandler(60 * 60)
+});
+
+export const deletionRequestUserRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || ipKeyGenerator(req.ip || ''),
+  handler: rateLimitHandler(60 * 60)
+});
+
+export const deletionRequestIpRateLimit = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip || ''),
+  handler: rateLimitHandler(24 * 60 * 60)
+});
+

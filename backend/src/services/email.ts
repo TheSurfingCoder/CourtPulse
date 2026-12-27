@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
-import { TransientException } from '../exceptions';
+import * as Sentry from '@sentry/node';
+import { AppException, TransientException } from '../exceptions';
 
 const resendApiKey = process.env.RESEND_API_KEY;
 const fromEmail = process.env.FROM_EMAIL || 'CourtPulse <onboarding@resend.dev>';
@@ -13,6 +14,10 @@ function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function deletionEmailFailure(): never {
+  throw new TransientException('Could not send deletion request. Please try again later.');
 }
 
 /**
@@ -41,7 +46,16 @@ export async function sendMagicLinkEmail(to: string, verifyUrl: string): Promise
   return { ok: true };
 }
 
-const ADMIN_EMAIL = 'matthewmctighe1@gmail.com';
+function adminNotificationEmail(): string {
+  const email = process.env.ADMIN_NOTIFICATION_EMAIL?.trim();
+  if (!email) {
+    Sentry.getCurrentScope().setContext('email_config', {
+      missing: 'ADMIN_NOTIFICATION_EMAIL'
+    });
+    throw new AppException('Could not send deletion request. Please try again later.', 500, 'EMAIL_NOT_CONFIGURED');
+  }
+  return email;
+}
 
 export async function sendDeletionRequestEmail(params: {
   courtId: number;
@@ -52,16 +66,20 @@ export async function sendDeletionRequestEmail(params: {
   const { courtId, courtName, requesterEmail, reason } = params;
 
   if (!resend) {
-    throw new TransientException('Email service is not configured');
+    Sentry.getCurrentScope().setContext('email_config', {
+      missing: 'RESEND_API_KEY'
+    });
+    throw new AppException('Could not send deletion request. Please try again later.', 500, 'EMAIL_NOT_CONFIGURED');
   }
 
+  const adminEmail = adminNotificationEmail();
   const safeCourtName = escapeHtml(courtName);
   const safeRequesterEmail = escapeHtml(requesterEmail);
   const safeReason = reason ? escapeHtml(reason) : 'No reason provided';
 
   const { error } = await resend.emails.send({
     from: fromEmail,
-    to: [ADMIN_EMAIL],
+    to: [adminEmail],
     subject: `Court deletion request: ${courtName}`,
     html: `
       <p><strong>${safeRequesterEmail}</strong> has requested that the following court be deleted:</p>
@@ -75,6 +93,7 @@ export async function sendDeletionRequestEmail(params: {
   });
 
   if (error) {
-    throw new TransientException(`Failed to send deletion request email: ${error.message}`);
+    Sentry.getCurrentScope().setContext('resend', { message: error.message });
+    deletionEmailFailure();
   }
 }
